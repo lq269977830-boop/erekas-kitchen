@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#141310" />
+  <title>潦草🐕专属menu</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">🐕</span>
+        <div>
+          <h1>潦草🐕专属<span class="script-word">menu</span></h1>
+          <p>这么好吃，当然要把你吃掉~</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span class="date" id="dateBadge">今日</span>
+        <button class="text-btn" id="notesBtn">💌 小纸条 <span class="badge" id="noteCount">0</span></button>
+      </div>
+    </header>
+
+    <section class="players">
+      <div class="player" id="playerCard-p1">
+        <div class="player-info">
+          <span class="avatar" id="avatar-p1">🦊</span>
+          <div>
+            <div class="player-name" id="name-p1">Ereka</div>
+            <div class="player-status" id="status-p1">离线</div>
+          </div>
+          <span class="dot" id="online-p1"></span>
+        </div>
+        <div class="player-actions">
+          <button class="chip" data-choose="p1">我是 TA</button>
+          <button class="icon-btn" data-edit="p1" title="编辑身份">✎</button>
+        </div>
+      </div>
+
+      <div class="couple-mark"><span>♡</span><small id="matchHint">等你们撞菜呀</small></div>
+
+      <div class="player" id="playerCard-p2">
+        <div class="player-info">
+          <span class="avatar" id="avatar-p2">🐻</span>
+          <div>
+            <div class="player-name" id="name-p2">宝儿</div>
+            <div class="player-status" id="status-p2">离线</div>
+          </div>
+          <span class="dot" id="online-p2"></span>
+        </div>
+        <div class="player-actions">
+          <button class="chip" data-choose="p2">我是 TA</button>
+          <button class="icon-btn" data-edit="p2" title="编辑身份">✎</button>
+        </div>
+      </div>
+    </section>
+
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-tab="menu">我的菜单</button>
+      <button class="tab" data-tab="vote">今日点菜</button>
+      <button class="tab" data-tab="shopping">买菜清单 <em id="cartBadge">0</em></button>
+      <button class="tab" data-tab="wish">许愿菜单</button>
+      <button class="tab" data-tab="history">吃评记录</button>
+    </nav>
+
+    <main>
+      <section class="panel active" id="panel-menu">
+        <div class="panel-head">
+          <div>
+            <h2>我的菜单</h2>
+            <p class="hint">菜单由你们自己定义，想吃什么就加什么。</p>
+          </div>
+          <button class="btn primary" id="addDishBtn">＋ 添加一道菜</button>
+        </div>
+        <div class="dish-list" id="menuList"></div>
+      </section>
+
+      <section class="panel" id="panel-vote">
+        <div class="panel-head">
+          <div>
+            <h2>今天想吃什么？</h2>
+            <p class="hint">两人各点各的，都点同一道就算心有灵犀。</p>
+          </div>
+          <div class="btn-row">
+            <button class="btn ghost" id="spinBtn">🎲 转一下</button>
+            <button class="btn ghost" id="clearVotesBtn">清空点菜</button>
+          </div>
+        </div>
+        <div class="spin-result hidden" id="spinResult"></div>
+        <div class="filter-row" id="filterRow"></div>
+        <div class="dish-grid" id="dishGrid"></div>
+
+        <div class="menu-block">
+          <div class="panel-head compact">
+            <div>
+              <h2>今日菜单 <span class="count" id="menuCount">0</span></h2>
+              <p class="hint">认领主厨和帮厨，一起把饭做出来。</p>
+            </div>
+            <button class="btn primary small" id="finishDayBtn">🎉 今日份吃光光</button>
+          </div>
+          <div class="today-menu" id="todayMenu"></div>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-shopping">
+        <div class="panel-head">
+          <div>
+            <h2>买菜清单</h2>
+            <p class="hint">按今日菜单自动汇总，买一样勾一样。</p>
+          </div>
+          <button class="btn ghost" id="clearCheckedBtn">重置勾选</button>
+        </div>
+        <div class="shopping-summary" id="shoppingSummary"></div>
+        <div class="shopping-list" id="shoppingList"></div>
+      </section>
+
+      <section class="panel" id="panel-wish">
+        <div class="panel-head">
+          <div>
+            <h2>许愿菜单</h2>
+            <p class="hint">想吃的先许个愿，让 TA 来实现。</p>
+          </div>
+          <button class="btn primary" id="addWishBtn">＋ 许个愿</button>
+        </div>
+        <div class="wish-list" id="wishList"></div>
+      </section>
+
+      <section class="panel" id="panel-history">
+        <div class="panel-head">
+          <div>
+            <h2>吃评记录</h2>
+            <p class="hint">每顿一起做的饭和每次认真写下的吃评。</p>
+          </div>
+          <button class="btn ghost danger" id="resetBtn">清空数据</button>
+        </div>
+        <div class="stats" id="statsRow"></div>
+        <div class="section-title">一起做过的一餐</div>
+        <div class="history-list" id="historyList"></div>
+        <div class="section-title">全部吃评</div>
+        <div id="allReviews"></div>
+      </section>
+    </main>
+
+    <footer>潦草🐕专属menu · 两个人一起，好好吃饭</footer>
+  </div>
+
+  <div class="overlay" id="drawerOverlay"></div>
+  <aside class="drawer" id="notesDrawer">
+    <div class="drawer-head">
+      <h3>💌 小纸条</h3>
+      <button class="icon-btn" id="closeNotesBtn">✕</button>
+    </div>
+    <p class="hint">「盐放多了也无所谓，反正有你一起吃掉~」</p>
+    <div class="notes-list" id="notesList"></div>
+    <form class="note-form" id="noteForm">
+      <input type="text" id="noteInput" maxlength="80" placeholder="写一句悄悄话…" required />
+      <button type="submit" class="btn primary small">发送</button>
+    </form>
+  </aside>
+
+  <div class="modal-overlay hidden" id="modalOverlay">
+    <div class="modal" id="modalCard"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="config.js"></script>
+  <script src="sql-text.js"></script>
+  <script src="state-logic.js"></script>
+  <script src="store.js"></script>
+  <script src="setup.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
