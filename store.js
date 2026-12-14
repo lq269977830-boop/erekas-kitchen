@@ -1,4 +1,5 @@
-/* 数据层：Supabase 云端实时同步 / 无凭证时单机 localStorage */
+/* 数据层：Supabase 云端实时同步 / 无凭证时单机 localStorage
+   修复：写入串行队列 + 每次基于云端最新 state 合并 + 失败可见 + 版本号单调 */
 (function () {
   'use strict';
   const CFG = window.KITCHEN_CONFIG || {};
@@ -14,17 +15,27 @@
   let client = null;
   let ready = false;
   const pending = [];
+  const ownVersions = new Set();
+  let writeChain = Promise.resolve();
+  let writing = false;
 
   window.KITCHEN_STATUS = { ok: false, message: '尚未连接云端' };
 
+  function emit(name, detail) {
+    try { window.dispatchEvent(new CustomEvent(name, { detail: detail || {} })); } catch (e) { }
+  }
+
   function setStatus(ok, message) {
     window.KITCHEN_STATUS = { ok: ok, message: message };
-    try { window.dispatchEvent(new CustomEvent('kitchen-status', { detail: window.KITCHEN_STATUS })); } catch (e) { }
+    emit('kitchen-status', window.KITCHEN_STATUS);
   }
 
   function notify() {
     if (callback) callback(state, { online: {}, cloud: CLOUD });
   }
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   function loadLocal() {
     try { return JSON.parse(localStorage.getItem(LOCAL_KEY)) || Logic.defaultState(); }
@@ -44,6 +55,20 @@
     document.head.appendChild(tag);
   }
 
+  function applyRemote(data, v, fromSelf) {
+    if (!data || typeof v !== 'number') return false;
+    if (v < version) return false;
+    if (v === version && state) return false;
+    state = data;
+    version = v;
+    saveLocal();
+    notify();
+    if (!fromSelf) {
+      emit('kitchen-remote-update', { version: v, actor: data.lastActor || '' });
+    }
+    return true;
+  }
+
   async function init(cb) {
     callback = cb;
     if (ready) { notify(); return; }
@@ -57,7 +82,7 @@
     }
 
     setStatus(false, '正在连接云端…');
-    await new Promise((resolve) => loadSdk(resolve));
+    await new Promise(function (resolve) { loadSdk(resolve); });
     if (!window.supabase || !window.supabase.createClient) {
       console.error('[kitchen] Supabase SDK 加载失败，回退单机模式');
       state = loadLocal();
@@ -79,7 +104,7 @@
       if (/does not exist|42P01|relation/i.test(msg)) setStatus(false, '表还没建好：请先在 SQL Editor 执行建表脚本');
       else if (/permission|42501|policy/i.test(msg)) setStatus(false, '权限未放行：请重新执行建表脚本');
       else setStatus(false, '云端读取失败：' + msg.slice(0, 60));
-    } else if (res.data) {
+    } else if (res.data && res.data.data) {
       setStatus(true, '云端已连接');
       state = res.data.data;
       version = res.data.version;
@@ -96,17 +121,17 @@
     flush();
 
     client.channel('kitchen-room')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: TABLE }, (payload) => {
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: TABLE }, function (payload) {
         if (!payload.new) return;
-        state = payload.new.data;
-        version = payload.new.version;
-        notify();
+        const v = payload.new.version;
+        const fromSelf = ownVersions.delete(v);
+        applyRemote(payload.new.data, v, fromSelf);
       })
       .subscribe();
   }
 
   function localApply(action) {
-    const next = Logic.applyAction(JSON.parse(JSON.stringify(state)), action);
+    const next = Logic.applyAction(clone(state), action);
     if (!next) return;
     state = next;
     saveLocal();
@@ -114,40 +139,63 @@
   }
 
   async function cloudApply(action) {
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const next = Logic.applyAction(JSON.parse(JSON.stringify(state)), action);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const fresh = await client.from(TABLE).select('data,version').eq('id', ROW).maybeSingle();
+      if (fresh.error) {
+        await sleep(120 + attempt * 80);
+        continue;
+      }
+      const baseData = fresh.data && fresh.data.data ? fresh.data.data : (state || Logic.defaultState());
+      const baseVer = fresh.data && typeof fresh.data.version === 'number' ? fresh.data.version : 0;
+      const next = Logic.applyAction(clone(baseData), action);
       if (!next) return;
+      next.lastActor = action.actor || 'p1';
+      next.lastAction = action.type;
+      const nextVer = baseVer + 1;
       const res = await client.from(TABLE)
-        .update({ data: next, version: version + 1, updated_at: new Date().toISOString() })
+        .update({ data: next, version: nextVer, updated_at: new Date().toISOString() })
         .eq('id', ROW)
-        .eq('version', version)
+        .eq('version', baseVer)
         .select();
       if (!res.error && res.data && res.data.length) {
         state = next;
-        version = version + 1;
+        version = nextVer;
+        ownVersions.add(nextVer);
+        saveLocal();
         notify();
+        emit('kitchen-write-ok', { type: action.type, version: nextVer });
         return;
       }
-      const fresh = await client.from(TABLE).select('data,version').eq('id', ROW).single();
-      if (fresh.data) {
-        state = fresh.data.data;
-        version = fresh.data.version;
-      }
+      await sleep(90 + attempt * 60);
     }
-    console.warn('[kitchen] 写入冲突，请再操作一次');
+    emit('kitchen-write-error', { type: action.type });
+  }
+
+  function enqueue(action) {
+    writeChain = writeChain.then(async function () {
+      writing = true;
+      try { await cloudApply(action); }
+      catch (e) { console.error('[kitchen] 写入异常', e); emit('kitchen-write-error', { type: action.type }); }
+      writing = false;
+    });
+    return writeChain;
   }
 
   function flush() {
     while (pending.length) {
       const action = pending.shift();
-      if (CLOUD && client) cloudApply(action); else localApply(action);
+      if (CLOUD && client) enqueue(action); else localApply(action);
     }
   }
 
   function send(type, payload, actor) {
-    const action = { type, payload: payload || {}, actor: actor || 'p1' };
-    if (!ready) { pending.push(action); return; }
-    if (CLOUD && client) cloudApply(action); else localApply(action);
+    const action = { type: type, payload: payload || {}, actor: actor || 'p1' };
+    if (!ready || writing) {
+      pending.push(action);
+      if (ready) setTimeout(flush, 0);
+      return;
+    }
+    if (CLOUD && client) enqueue(action); else localApply(action);
   }
 
   window.KitchenStore = {
@@ -155,6 +203,7 @@
     send: send,
     isCloud: function () { return CLOUD; },
     getState: function () { return state; },
-    getStatus: function () { return window.KITCHEN_STATUS; }
+    getStatus: function () { return window.KITCHEN_STATUS; },
+    isWriting: function () { return writing; }
   };
 })();

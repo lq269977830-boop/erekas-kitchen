@@ -42,6 +42,40 @@
     });
   }
 
+  const ACTION_LABEL = {
+    addDish: '加了一道菜', editDish: '改了菜品', removeDish: '删了菜品',
+    addNote: '写了小纸条', removeNote: '删了小纸条', addWish: '加了许愿菜',
+    removeWish: '删了许愿菜', fulfillWish: '实现了愿望', reviveWish: '重新许愿',
+    toggleVote: '点了菜', clearVotes: '清空了点菜', addToMenu: '加了今日菜单',
+    removeFromMenu: '移出今日菜单', claimRole: '认领了角色', setStatus: '改了做菜状态',
+    toggleIngredient: '改了买菜勾选', clearIngredients: '重置了买菜勾选',
+    addReview: '写了吃评', removeReview: '删了吃评', finishDay: '记录了这一餐',
+    setPlayer: '改了名字', importPresets: '导入了示例菜'
+  };
+
+  window.addEventListener('kitchen-remote-update', (e) => {
+    if (!state) return;
+    state = window.KitchenStore.getState() || state;
+    render();
+    const act = (e.detail && e.detail.actor) || '';
+    const who = act === 'p1' ? (state.players.p1 ? state.players.p1.name : 'Ereka') : (act === 'p2' ? (state.players.p2 ? state.players.p2.name : '宝儿') : '对方');
+    const verb = ACTION_LABEL[state.lastAction] || '更新了菜单';
+    toast(`${who} ${verb} · 已同步`);
+    bumpUpdateBadge();
+  });
+
+  window.addEventListener('kitchen-write-error', () => {
+    toast('这次没保存上，正在重试…');
+  });
+
+  function bumpUpdateBadge() {
+    const badge = $('updateBadge');
+    if (!badge) return;
+    badge.classList.remove('flash');
+    void badge.offsetWidth;
+    badge.classList.add('flash');
+  }
+
   function setMe(id) {
     if (id === me) return;
     me = id;
